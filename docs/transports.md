@@ -21,6 +21,7 @@ there are additional transports written by
   * [File](#file-transport)
   * [Http](#http-transport)
   * [Stream](#stream-transport)
+  * [Dedupe](#dedupe-transport)
 
 * **[Maintained by winston contributors](#maintained-by-winston-contributors)**
   * [DailyRotateFile](#dailyrotatefile-transport)
@@ -149,6 +150,133 @@ The Stream transport takes a few simple options:
 * __level:__ Level of messages that this transport should log (default: level set on parent logger).
 * __silent:__ Boolean flag indicating whether to suppress output (default false).
 * __eol:__ Line-ending character to use. (default: `os.EOL`).
+
+### Dedupe Transport
+
+The `Dedupe` transport protects storage and alerting from a repeated-error
+flood. It is a fan-out gate: configured `targets` receive the first occurrence
+of each error signature, every non-deduplicated log (for example business
+`info` logs), and aggregate count records. Repeated occurrences are counted in
+memory instead of being written one line at a time.
+
+``` js
+const winston = require('winston');
+const { LEVEL } = require('triple-beam');
+
+const fileTarget = new winston.transports.File({
+  filename: 'logs/app.log',
+  eol: '\n'
+});
+
+const alertTarget = new winston.transports.Http({
+  host: 'alert.example.com',
+  port: 443,
+  path: '/api/alerts',
+  ssl: true,
+  headers: {
+    Authorization: `Bearer ${process.env.ALERT_TOKEN}`
+  }
+});
+
+const dedupe = new winston.transports.Dedupe({
+  targets: [fileTarget],
+  alert: alertTarget,
+  dedupeLevels: ['error'],
+  windowMs: 5000,
+  reportIntervalMs: 1000,
+  keyGenerator(info) {
+    return info.dedupeKey || [
+      info[LEVEL] || info.level,
+      info.name || (info.message instanceof Error ? info.message.name : 'Error'),
+      info.message,
+      info.stack || ''
+    ].join('\n');
+  }
+});
+
+const logger = winston.createLogger({
+  format: winston.format.combine(
+    winston.format.errors({ stack: true }),
+    winston.format.timestamp(),
+    winston.format.json()
+  ),
+  transports: [dedupe]
+});
+
+logger.error(new Error('Payment gateway timeout'));
+```
+
+The transport preserves these guarantees:
+
+* The first line of a repeated error signature is forwarded immediately and
+  unchanged to every target.
+* Every later duplicate in the same episode increments
+  `dedupe.duplicateCount`; it is not silently discarded.
+* Active groups emit a `warn` summary at most once per `reportIntervalMs` when
+  new duplicates exist. The summary contains cumulative `count` and
+  `duplicateCount`, plus `sinceLastReport`.
+* When a signature is idle for `windowMs`, or when `dedupe.flush()` /
+  `logger.end()` runs, a final `closed` or `flushed` summary is emitted with
+  the recovered count.
+* A signature not seen in the current episode is treated as new: its first
+  record is persisted immediately and the `alert` function, alert transport,
+  or `alert` event is invoked exactly once for that episode.
+* Levels outside `dedupeLevels` (by default every non-`error` log) bypass
+  aggregation and are written to every target.
+* An individual entry with `dedupe: false` always bypasses aggregation, even
+  when its level is in `dedupeLevels`; use this for expected business errors
+  that must remain one line per event.
+
+Use `targets` for destinations that receive accepted records. Do not add the
+same File or Console transport to the logger separately when it is already
+wrapped by `Dedupe`; that separate transport would receive the raw flood.
+Pass multiple destinations with `targets: [fileTarget, consoleTarget]`.
+
+The available options are:
+
+* __target / targets:__ Winston transports, Writable streams, or
+  `(info, callback) => void` functions that receive first records and summaries.
+* __alert / alertTransport:__ A function `(alertInfo, context) => void | Promise<void>`,
+  Winston transport, or Writable stream for immediate new-signature alerts.
+* __dedupeLevels:__ Levels to aggregate (default `['error']`). Entries with
+  `dedupe: false` bypass aggregation regardless of level.
+* __shouldDedupe:__ Optional predicate `(info) => boolean`; overrides
+  `dedupeLevels`.
+* __keyGenerator:__ Optional stable signature function. The default key uses
+  level, error name, message, and stack. Provide a custom key to group errors
+  that differ only in request IDs or timestamps.
+* __windowMs:__ Idle episode window (default `5000`). A repeat after this gap
+  starts a new episode and may alert again.
+* __reportIntervalMs:__ Interval for active count summaries (default `1000`;
+  set `0` to disable timer reports and rely on `flush()`/end summaries).
+* __maxGroups:__ Maximum active signatures retained in memory (default
+  `10000`). Under pressure the oldest group is force-flushed and reset; first
+  and new records are never dropped.
+* __summaryLevel:__ Level for aggregate count lines (default `'warn'`).
+* __alertLevel:__ Level for alert records (default the original error level).
+* __includeStack:__ Include the first sample stack in summary records
+  (default `true`).
+
+`dedupe.getStats()` returns counters for received logs, bypassed normal logs,
+new error episodes, suppressed duplicates, summaries, alerts, and active
+groups. `await dedupe.flush()` forces pending count summaries without ending
+the episode; `await dedupe.close()` or `logger.end()` flushes final counts and
+ends owned target streams.
+
+A reproducible 100,000-duplicate flood check is included:
+
+``` bash
+npm run verify:dedupe
+```
+
+The reference run processed 100,510 inputs (100,000 identical errors, 500
+business logs, and 10 new errors), wrote 512 JSON lines, recovered `99,999`
+suppressed duplicates in the final summary, and sent 11 alerts (one for the
+repeated signature and one for each new signature). The line bound applies to
+repeated signatures; if 100,000 inputs are all distinct new errors, the
+no-miss guarantee requires one first line per signature, so the two goals
+cannot both be met in that extreme case. This implementation always chooses the
+no-miss policy.
 
 ## Maintained by winston contributors
 

@@ -101,6 +101,49 @@ declare namespace winston {
     new (options?: StreamTransportOptions): StreamTransportInstance;
   }
 
+  interface DedupeTransportOptions extends Transport.TransportStreamOptions {
+    target?: any;
+    targets?: any[];
+    alert?: any;
+    alertTransport?: any;
+    dedupeLevels?: string[];
+    shouldDedupe?: (info: any) => boolean;
+    keyGenerator?: (info: any) => string;
+    windowMs?: number;
+    reportIntervalMs?: number;
+    maxGroups?: number;
+    summaryLevel?: string;
+    alertLevel?: string;
+    includeStack?: boolean;
+    startTimer?: boolean;
+    clock?: () => number;
+    requireTarget?: boolean;
+  }
+
+  interface DedupeTransportInstance extends Transport {
+    new (options?: DedupeTransportOptions): DedupeTransportInstance;
+    name: string;
+    dedupeLevels: string[];
+    windowMs: number;
+    reportIntervalMs: number;
+    maxGroups: number;
+    summaryLevel: string;
+    getStats(): {
+      received: number;
+      passed: number;
+      firstErrors: number;
+      duplicatesSuppressed: number;
+      summaries: number;
+      alerts: number;
+      alertErrors: number;
+      activeGroups: number;
+      maxGroups: number;
+    };
+    flush(callback?: (error: Error | null, stats?: any) => void): Promise<any>;
+    close(callback?: (error?: Error | null) => void): Promise<void>;
+    tick(now?: number): void;
+  }
+
   interface Transports {
     FileTransportOptions: FileTransportOptions;
     File: FileTransportInstance;
@@ -110,6 +153,8 @@ declare namespace winston {
     Http: HttpTransportInstance;
     StreamTransportOptions: StreamTransportOptions;
     Stream: StreamTransportInstance;
+    DedupeTransportOptions: DedupeTransportOptions;
+    Dedupe: DedupeTransportInstance;
   }
 }
 

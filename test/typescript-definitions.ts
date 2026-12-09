@@ -27,6 +27,24 @@ const loggerOptions: winston.LoggerOptions = {
     ],
 };
 
+const dedupeTransport: winston.transports.DedupeTransportInstance =
+    new winston.transports.Dedupe({
+        targets: [
+            new winston.transports.File({ filename: 'dedupe.log' }),
+        ],
+        alert: (alertInfo: any, context: any): void => {
+            console.log(alertInfo, context);
+        },
+        dedupeLevels: ['error'],
+        windowMs: 5000,
+        reportIntervalMs: 1000,
+        keyGenerator: (info: any): string => info.dedupeKey as string,
+    });
+
+dedupeTransport.getStats().duplicatesSuppressed;
+dedupeTransport.flush().then((stats: any) => console.log(stats));
+dedupeTransport.close();
+
 // assign the returned values to the logger variable,
 // to make sure that the methods have 'Logger' declared as their return type
 logger = winston.loggers.add('category', loggerOptions);
