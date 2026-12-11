@@ -19,6 +19,7 @@ there are additional transports written by
 * **[Built-in to winston](#built-in-to-winston)**
   * [Console](#console-transport)
   * [File](#file-transport)
+  * [BatchedFile](#batchedfile-transport)
   * [Http](#http-transport)
   * [Stream](#stream-transport)
 
@@ -77,6 +78,7 @@ There are several core transports included in `winston`, which leverage the buil
 
 * [Console](#console-transport)
 * [File](#file-transport)
+* [BatchedFile](#batchedfile-transport)
 * [Http](#http-transport)
 * [Stream](#stream-transport)
 
@@ -114,6 +116,33 @@ looking for daily log rotation see [DailyRotateFile](#dailyrotatefile-transport)
 * __zippedArchive:__ If true, all log files but the current one will be zipped.
 * __options:__ options passed to `fs.createWriteStream` (default `{flags: 'a'}`).
 * __stream:__ **DEPRECATED** The WriteableStream to write output to.
+
+### BatchedFile Transport
+
+``` js
+logger.add(new winston.transports.BatchedFile({
+  filename: 'app.log',
+  batchBytes: 512 * 1024
+}));
+```
+
+The `BatchedFile` transport is an append-only file sink for high-volume bursts
+where keeping the stream queues bounded matters more than per-line asynchronous
+streaming. Serialized lines are accumulated until `batchBytes`
+(default `256 KiB`) or `maxBatchRecords` (default `20000`) is reached, then
+written as one batch with `fs.writeSync`. The remaining batch is flushed when
+the logger ends or `transport.close()` is called.
+
+It accepts the common transport options plus:
+
+* __filename:__ Required path of the log file.
+* __dirname:__ Directory containing `filename`; created recursively when needed.
+* __eol:__ Line-ending character to use (default `os.EOL`).
+* __batchBytes:__ Maximum buffered batch size in bytes (default `262144`).
+* __maxBatchRecords:__ Maximum number of records in one batch (default `20000`).
+
+This transport does not provide size-based rotation or archive handling. Use
+the regular [File Transport](#file-transport) when rotation is required.
 
 ### Http Transport
 

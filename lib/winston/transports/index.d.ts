@@ -54,6 +54,25 @@ declare namespace winston {
     new (options?: FileTransportOptions): FileTransportInstance;
   }
 
+  interface BatchedFileTransportOptions extends Transport.TransportStreamOptions {
+    filename?: string;
+    dirname?: string;
+    eol?: string;
+    batchBytes?: number;
+    maxBatchRecords?: number;
+  }
+
+  interface BatchedFileTransportInstance extends Transport {
+    name: string;
+    filename: string;
+    dirname: string;
+    eol: string;
+    batchBytes: number;
+    maxBatchRecords: number;
+
+    new (options?: BatchedFileTransportOptions): BatchedFileTransportInstance;
+  }
+
   interface HttpTransportOptions extends Transport.TransportStreamOptions {
     ssl?: any;
     host?: string;
@@ -104,6 +123,8 @@ declare namespace winston {
   interface Transports {
     FileTransportOptions: FileTransportOptions;
     File: FileTransportInstance;
+    BatchedFileTransportOptions: BatchedFileTransportOptions;
+    BatchedFile: BatchedFileTransportInstance;
     ConsoleTransportOptions: ConsoleTransportOptions;
     Console: ConsoleTransportInstance;
     HttpTransportOptions: HttpTransportOptions;
